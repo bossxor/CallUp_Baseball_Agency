@@ -23,6 +23,7 @@ let notice = "";
 let error = "";
 let busy = false;
 let started = false;
+let agencyDraft = "콜업 에이전시";
 let hasSave = false;
 let recovery = false;
 let archivedRecovery: string | null = null;
@@ -39,7 +40,9 @@ try {
   if (saved) {state = parseSave(saved); hasSave = true;}
 } catch {
   recovery = true;
-  error = "저장 데이터를 열지 못했습니다. 원본을 파일로 보관한 뒤 새로 시작할 수 있습니다.";
+  error = savedSnapshot === undefined
+    ? "저장소에 접근할 수 없습니다. 이 사이트의 저장 권한을 확인한 뒤 다시 열어 주세요."
+    : "저장 데이터를 열지 못했습니다. 원본을 파일로 보관한 뒤 새로 시작할 수 있습니다.";
 }
 const escape = (value:unknown) => String(value).replace(/[&<>"']/g, char =>
   ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]!));
@@ -398,10 +401,10 @@ function render():void {
     <span>${conflictText}</span>${button("최신 진행 다시 열기","reload-save","",false,"secondary")}</div><div class="feedback" role="${error?"alert":"status"}" ${error||notice?"":"hidden"}>${escape(error||notice)}</div>
     ${!started ? `<main class="welcome"><header class="title-lockup"><span class="club-mark" aria-hidden="true"></span><h1 tabindex="-1">콜업</h1><p>야구 에이전시</p></header>
       <div class="start-panel">
-      ${recovery ? `<p class="error">저장 데이터를 복구할 수 없습니다.</p>${button("원본 저장 파일 보관","backup","",false,"secondary")}${archivedRecovery !== null ? button("보관 후 새로 시작","discard-recovery","",false,"secondary") : ""}`:""}
+      ${recovery && savedSnapshot === undefined ? button("저장소 다시 열기","reload-save","",false,"secondary") : recovery ? `<p class="error">저장 데이터를 복구할 수 없습니다.</p>${button("원본 저장 파일 보관","backup","",false,"secondary")}${archivedRecovery !== null ? button("보관 후 새로 시작","discard-recovery","",false,"secondary") : ""}`:""}
       ${hasSave ? `<div class="save-summary"><b>${escape(state.agency)}</b><span>${state.week}주차</span></div>
       ${button("이어하기","continue","",false,"primary full")}` :
-      `<form id="start"><label for="agency">에이전시 이름</label><input id="agency" name="agency" required maxlength="24" value="콜업 에이전시" autocomplete="organization">
+      `<form id="start"><label for="agency">에이전시 이름</label><input id="agency" name="agency" required maxlength="24" value="${escape(agencyDraft)}" autocomplete="organization">
       <button class="primary full" ${recovery?"disabled":""}>사무실 열기</button></form>`}</div></main>` :
       reportId ? report() : `<header class="masthead">${button("<span class='club-mark' aria-hidden='true'></span>","title",'aria-label="타이틀로 돌아가기"',false,"brand-button")}<div><b>${escape(state.agency)}</b><small>${weekDate(state.week).getUTCFullYear()} · ${state.week}주차</small></div>
       ${button(`<small>${tab==="finance"?"이전 화면 ‹":"운영 자금 ›"}</small><b>${money(state.money)}</b>`,
@@ -438,14 +441,17 @@ root.addEventListener("submit", event=>{
     return;
   }
   if (form.id!=="start" || saveConflict) return;
+  if (recovery) return;
+  agencyDraft = String(new FormData(form).get("agency") ?? "");
   try {
-    commit(createState(String(new FormData(form).get("agency") ?? "")));
+    commit(createState(agencyDraft));
     started = true; hasSave = true; error = ""; render();
     root.querySelector<HTMLElement>("#content")?.focus({preventScroll:true});
     window.scrollTo(0,0);
   } catch (failure) {
     if (failure instanceof SaveConflictError) return;
     error="저장 공간에 쓸 수 없습니다. 기기의 저장 공간과 앱 권한을 확인하세요."; render();
+    root.querySelector<HTMLInputElement>("#agency")?.focus({preventScroll:true});
   }
 });
 root.addEventListener("toggle",event=>{

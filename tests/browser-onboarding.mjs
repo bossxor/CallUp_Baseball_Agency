@@ -31,6 +31,18 @@ try {
     await page.keyboard.insertText("첫 시즌 에이전시");
     await page.keyboard.press("Tab");
     assert.equal(await page.locator(":focus").textContent(), "사무실 열기");
+    await page.evaluate(() => {
+      const realSet = Storage.prototype.setItem;
+      Storage.prototype.setItem = function() {
+        Storage.prototype.setItem = realSet;
+        throw new DOMException("quota", "QuotaExceededError");
+      };
+    });
+    await page.keyboard.press("Enter");
+    await page.getByRole("alert").waitFor();
+    assert.equal(await page.getByLabel("에이전시 이름").inputValue(), "첫 시즌 에이전시");
+    assert.equal(await page.locator("#agency").evaluate(el=>el===document.activeElement), true);
+    assert.equal(await page.evaluate(()=>localStorage.getItem("callup-save-v1")), null);
     await page.keyboard.press("Enter");
     assert.equal(await page.locator("#content").evaluate(el=>el===document.activeElement), true, "office opening must focus the new screen");
     const introduction = page.getByRole("button", { name: /소개서 열기/ });
@@ -53,6 +65,13 @@ try {
     console.log("PASS", width, "keyboard office → report/return → title → continue; save intact; no overflow");
     await context.close();
   }
+  const denied=await browser.newContext();
+  await denied.addInitScript(()=>{Object.defineProperty(window,'localStorage',{get(){throw new DOMException('blocked','SecurityError');}});});
+  const page=await denied.newPage(); await page.goto(base);
+  assert(await page.getByRole('button',{name:'저장소 다시 열기'}).isVisible());
+  assert.equal(await page.getByRole('button',{name:'원본 저장 파일 보관'}).count(),0);
+  assert.equal(await page.getByRole('button',{name:'사무실 열기'}).isDisabled(),true);
+  await denied.close();
 } finally {
   await browser.close();
   server.close();
