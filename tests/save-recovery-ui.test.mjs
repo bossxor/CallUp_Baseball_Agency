@@ -6,7 +6,17 @@ test("damaged save: request exact backup, cancel safely, then open a new office"
   const raw = "{unreadable";
   const values = new Map([[key, raw]]);
   const handlers = new Map();
-  const root = {innerHTML: "", addEventListener(type, listener) { handlers.set(type, listener); }};
+  const focused = [];
+  const root = {
+    innerHTML: "",
+    addEventListener(type, listener) { handlers.set(type, listener); },
+    querySelector(selector) {
+      if (selector === '#agency' && !this.innerHTML.includes('id="agency"')) return null;
+      const action = selector.match(/^\[data-action="([^"]+)"\]$/);
+      if (action && !this.innerHTML.includes('data-action="' + action[1] + '"')) return null;
+      return {focus() {focused.push(selector);}};
+    }
+  };
   const downloads = [];
   let confirm = false, exported;
   Object.defineProperty(globalThis, "localStorage", {configurable: true, value: {
@@ -31,12 +41,15 @@ test("damaged save: request exact backup, cancel safely, then open a new office"
   assert.deepEqual(downloads, ["callup-save-recovery.json"]);
   assert.equal(await exported.text(), raw);
   assert.match(root.innerHTML, /data-action="discard-recovery"/);
+  assert.equal(focused.at(-1), '[data-action="discard-recovery"]');
   await click("discard-recovery");
+  assert.equal(focused.at(-1), '[data-action="discard-recovery"]');
   assert.equal(values.get(key), raw);
   assert.match(root.innerHTML, disabled);
   confirm = true;
   await click("discard-recovery");
   assert.equal(values.has(key), false);
+  assert.equal(focused.at(-1), "#agency");
   assert.doesNotMatch(root.innerHTML, disabled);
   await import("../dist/main.js?reload=1");
   assert.doesNotMatch(root.innerHTML, disabled);

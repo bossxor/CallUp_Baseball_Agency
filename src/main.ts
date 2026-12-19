@@ -429,6 +429,7 @@ root.addEventListener("click",async event=>{
   error=""; notice="";
   const action = target.dataset.action;
   const id = target.dataset.id!;
+  let recoveryFocus: string | null = null;
   try {
     switch(action) {
       case "continue": started=true; tab="office"; break;
@@ -509,6 +510,7 @@ root.addEventListener("click",async event=>{
         break;
       }
       case "backup": {
+        recoveryFocus = '[data-action="backup"]';
         const saved=localStorage.getItem(saveKey);
         if (!saved) throw new Error("보관할 데이터가 없습니다.");
         const blob=new Blob([saved],{type:"application/json"});
@@ -517,17 +519,20 @@ root.addEventListener("click",async event=>{
         link.href=url; link.download="callup-save-recovery.json"; link.click();
         setTimeout(()=>URL.revokeObjectURL(url),1000);
         archivedRecovery = saved;
+        if (recovery) recoveryFocus = '[data-action="discard-recovery"]';
         notice="원본 파일 다운로드를 요청했습니다. 파일이 보관됐는지 확인해 주세요.";
         break;
       }
       case "discard-recovery": {
         if (!recovery || archivedRecovery === null) break;
+        recoveryFocus = '[data-action="discard-recovery"]';
         if (discardArchivedSave(localStorage, saveKey, archivedRecovery,
           () => window.confirm("원본 파일을 보관했나요? 이 브라우저의 손상된 저장을 지우고 새로 시작합니다."))) {
           recovery = false;
           archivedRecovery = null;
           hasSave = false;
           state = createState();
+          recoveryFocus = "#agency";
           notice = "새 사무실을 열 수 있습니다.";
         }
         break;
@@ -539,6 +544,7 @@ root.addEventListener("click",async event=>{
   } finally {
     busy=false;
     render();
+    if (recoveryFocus) root.querySelector<HTMLElement>(recoveryFocus)?.focus({preventScroll:true});
     if (["region","tier","market-view","season-view"].includes(action!)) root.querySelector<HTMLButtonElement>(`[data-action="${action}"][aria-pressed="true"]`)?.focus({preventScroll:true});
     if (["finance","league","introduction","tab","report","close","next","prev","continue","title","advance"].includes(action!)) {
       root.querySelector<HTMLElement>(reportId?"#paper":"#content")?.focus({preventScroll:true});
