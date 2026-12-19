@@ -461,6 +461,7 @@ root.addEventListener("click",async event=>{
   error=""; notice="";
   const id = target.dataset.id!;
   let recoveryFocus: string | null = null;
+  const weekBeforeAction = state.week;
   const reportWasOpen = reportId !== null;
   try {
     switch(action) {
@@ -576,11 +577,24 @@ root.addEventListener("click",async event=>{
     }
   } catch (failure) {
     error=failure instanceof SaveConflictError ? "" : failure instanceof Error ? failure.message : "처리하지 못했습니다.";
-    if (failure instanceof DOMException) error="저장하지 못했습니다. 이전 저장 상태가 유지됩니다. 저장 공간을 확인한 뒤 다시 시도하세요.";
+    if (failure instanceof DOMException) {
+      const completed = state.week-weekBeforeAction;
+      error = action==="advance" && completed>0
+        ? `${completed}주 진행해 ${state.week}주차까지 저장했습니다. 다음 주는 저장하지 못했습니다. 저장 공간을 확인한 뒤 다시 시도하세요.`
+        : "저장하지 못했습니다. 이전 저장 상태가 유지됩니다. 저장 공간을 확인한 뒤 다시 시도하세요.";
+    }
+    if (action==="advance" && (saveConflict || error)) {
+      if (!saveConflict && state.week>weekBeforeAction) tab="office";
+      recoveryFocus = saveConflict ? '[data-action="reload-save"]'
+        : hasPendingDecision(state) ? '[data-action="advance"]' : "#weeks";
+    }
   } finally {
     busy=false;
     render();
-    if (recoveryFocus) root.querySelector<HTMLElement>(recoveryFocus)?.focus({preventScroll:true});
+    if (recoveryFocus) {
+      root.querySelector<HTMLElement>(recoveryFocus)?.focus({preventScroll:true});
+      if (action==="advance") return;
+    }
     if (action==="dispatch") {
       const continuation = saveConflict ? '[data-action="reload-save"]'
         : error ? '[data-action="dispatch"]' : ".route-state";

@@ -22,6 +22,36 @@ const browser = await chromium.launch(process.env.CHROMIUM_BIN ? { executablePat
 try {
   await new Promise(resolve => server.listen(0,"127.0.0.1",resolve));
   const url="http://127.0.0.1:"+server.address().port;
+  for (const width of [320,1440]) {
+    const page = await browser.newPage({viewport:{width,height:800}});
+    await page.goto(url);
+    await page.getByRole("button",{name:"사무실 열기"}).click();
+    const weeks = page.getByLabel("진행할 주 수");
+    await weeks.focus();
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Tab");
+    await page.evaluate(() => {
+      const original = Storage.prototype.setItem;
+      let writes = 0;
+      Storage.prototype.setItem = function(key, value) {
+        if (key === "callup-save-v1" && ++writes === 2) throw new DOMException("fixture capacity", "QuotaExceededError");
+        return original.call(this,key,value);
+      };
+    });
+    await page.keyboard.press("Enter");
+    await page.getByText(/저장하지 못했습니다/).waitFor();
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("callup-save-v1")).week), 2);
+    await page.getByText(/1주 진행해 2주차까지 저장/).waitFor({timeout:2000});
+    assert.equal(await page.locator(":focus").getAttribute("id"), "weeks");
+    assert.equal(await weeks.inputValue(), "1");
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Enter");
+    await page.getByText(/3주차 업무를 저장/).waitFor();
+    await page.reload();
+    await page.getByRole("button",{name:/이어/}).click();
+    assert.equal(await page.locator(".masthead > div > small").textContent(), "2026 · 3주차");
+    await page.close();
+  }
   for(const scale of [100,200]){
     const context=await browser.newContext({viewport:{width:320,height:568},reducedMotion:"reduce"});
     const page=await context.newPage();
