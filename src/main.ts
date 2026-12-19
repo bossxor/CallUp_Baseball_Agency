@@ -18,6 +18,7 @@ let marketView:Market = "한국";
 let marketTier:Tier = "1군";
 let showLastSeason = false;
 let reportId:string | null = null;
+let reportOpener: { action: string; id?: string; player?: string } | null = null;
 let notice = "";
 let error = "";
 let busy = false;
@@ -375,7 +376,7 @@ function finance():string {
 }
 function render():void {
   root.innerHTML = `<div class="shell"><div class="feedback" role="${error?"alert":"status"}" ${error||notice?"":"hidden"}>${escape(error||notice)}</div>
-    ${!started ? `<main class="welcome"><header class="title-lockup"><span class="club-mark" aria-hidden="true"></span><h1>콜업</h1><p>야구 에이전시</p></header>
+    ${!started ? `<main class="welcome"><header class="title-lockup"><span class="club-mark" aria-hidden="true"></span><h1 tabindex="-1">콜업</h1><p>야구 에이전시</p></header>
       <div class="start-panel">
       ${recovery ? `<p class="error">저장 데이터를 복구할 수 없습니다.</p>${button("원본 저장 파일 보관","backup","",false,"secondary")}${archivedRecovery !== null ? button("보관 후 새로 시작","discard-recovery","",false,"secondary") : ""}`:""}
       ${hasSave ? `<div class="save-summary"><b>${escape(state.agency)}</b><span>${state.week}주차</span></div>
@@ -417,6 +418,8 @@ root.addEventListener("submit", event=>{
   try {
     commit(createState(String(new FormData(form).get("agency") ?? "")));
     started = true; hasSave = true; error = ""; render();
+    root.querySelector<HTMLElement>("#content")?.focus({preventScroll:true});
+    window.scrollTo(0,0);
   } catch {error="저장 공간에 쓸 수 없습니다. 기기의 저장 공간과 앱 권한을 확인하세요."; render();}
 });
 root.addEventListener("toggle",event=>{
@@ -430,6 +433,7 @@ root.addEventListener("click",async event=>{
   const action = target.dataset.action;
   const id = target.dataset.id!;
   let recoveryFocus: string | null = null;
+  const reportWasOpen = reportId !== null;
   try {
     switch(action) {
       case "continue": started=true; tab="office"; break;
@@ -546,8 +550,18 @@ root.addEventListener("click",async event=>{
     render();
     if (recoveryFocus) root.querySelector<HTMLElement>(recoveryFocus)?.focus({preventScroll:true});
     if (["region","tier","market-view","season-view"].includes(action!)) root.querySelector<HTMLButtonElement>(`[data-action="${action}"][aria-pressed="true"]`)?.focus({preventScroll:true});
+    if (!reportWasOpen && reportId && (action==="report" || action==="introduction")) {
+      reportOpener = { action, id: target.dataset.id, player: target.dataset.player };
+    }
+    if (action==="close" && reportWasOpen && !reportId && reportOpener) {
+      const opener = Array.from(root.querySelectorAll<HTMLButtonElement>("[data-action]")).find(candidate =>
+        candidate.dataset.action===reportOpener?.action && candidate.dataset.id===reportOpener?.id &&
+        candidate.dataset.player===reportOpener?.player);
+      reportOpener=null;
+      if (opener) {opener.focus(); return;}
+    }
     if (["finance","league","introduction","tab","report","close","next","prev","continue","title","advance"].includes(action!)) {
-      root.querySelector<HTMLElement>(reportId?"#paper":"#content")?.focus({preventScroll:true});
+      root.querySelector<HTMLElement>(!started?".welcome h1":reportId?"#paper":"#content")?.focus({preventScroll:true});
       window.scrollTo(0,0);
     }
   }
