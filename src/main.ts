@@ -192,7 +192,7 @@ function scout():string {
         `data-market="${item}" aria-pressed="${selected===item}"`,!!running,selected===item?"chosen":"")).join("")}</div>
       <dl class="route-terms"><div><dt>조사 비용</dt><dd>${money(cost)}</dd></div>
       <div><dt>${running?"복귀 예정":"예상 기간"}</dt><dd>${running?date(running.due):missionWeeks(selected)+"주"}</dd></div></dl>
-      ${running ? `<p class="route-state">${running.playerId ? reportName(running) : running.market+" 조사"} 중 · 복귀까지 ${running.due-state.week}주</p>` :
+      ${running ? `<p class="route-state" tabindex="-1">${running.playerId ? reportName(running) : running.market+" 조사"} 중 · 복귀까지 ${running.due-state.week}주</p>` :
         button(state.money<missionCost(selected)?"파견 비용 부족":selected+" 스카우트 파견","dispatch","",state.money<missionCost(selected),"primary full")}
     </section>
     <section><div class="section-title"><h2>도착한 보고서</h2><span>${state.reports.length}건</span></div>
@@ -581,6 +581,11 @@ root.addEventListener("click",async event=>{
     busy=false;
     render();
     if (recoveryFocus) root.querySelector<HTMLElement>(recoveryFocus)?.focus({preventScroll:true});
+    if (action==="dispatch") {
+      const continuation = saveConflict ? '[data-action="reload-save"]'
+        : error ? '[data-action="dispatch"]' : ".route-state";
+      root.querySelector<HTMLElement>(continuation)?.focus();
+    }
     if (["region","tier","market-view","season-view"].includes(action!)) root.querySelector<HTMLButtonElement>(`[data-action="${action}"][aria-pressed="true"]`)?.focus({preventScroll:true});
     if (!reportWasOpen && reportId && (action==="report" || action==="introduction")) {
       reportOpener = { action, id: target.dataset.id, player: target.dataset.player };
