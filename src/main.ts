@@ -29,8 +29,13 @@ let archivedRecovery: string | null = null;
 let showHistory = false;
 let showCalendar = false;
 let noticeTimer:number | undefined;
+let savedSnapshot: string | null | undefined;
+let saveConflict = false;
+const conflictText = "다른 탭에서 진행이 저장되었습니다. 이 탭에서는 저장하지 않습니다.";
+class SaveConflictError extends Error {}
 try {
   const saved = localStorage.getItem(saveKey);
+  savedSnapshot = saved;
   if (saved) {state = parseSave(saved); hasSave = true;}
 } catch {
   recovery = true;
@@ -43,8 +48,22 @@ const weekDate = (week:number) => new Date(Date.UTC(2026,2,2)+(week-1)*7*8640000
 const date = (week:number) => new Intl.DateTimeFormat("ko-KR",{month:"long",day:"numeric",timeZone:"UTC"}).format(weekDate(week));
 const button = (text:string, action:string, extra="", disabled=false, style="") =>
   `<button type="button" data-action="${action}" ${extra} ${disabled?"disabled":""} class="${style}">${text}</button>`;
+function markSaveConflict():void {
+  saveConflict = true;
+  const banner = root.querySelector<HTMLElement>(".save-conflict");
+  if (banner) banner.hidden = false;
+}
+function checkSaveSnapshot():void {
+  if (saveConflict || localStorage.getItem(saveKey) !== savedSnapshot) {
+    markSaveConflict();
+    throw new SaveConflictError(conflictText);
+  }
+}
 function commit(next:State):void {
-  localStorage.setItem(saveKey,JSON.stringify(next));
+  checkSaveSnapshot();
+  const serialized = JSON.stringify(next);
+  localStorage.setItem(saveKey,serialized);
+  savedSnapshot = serialized;
   state = next;
 }
 function playerLine(player:Player):string {
@@ -375,7 +394,8 @@ function finance():string {
     </section>`;
 }
 function render():void {
-  root.innerHTML = `<div class="shell"><div class="feedback" role="${error?"alert":"status"}" ${error||notice?"":"hidden"}>${escape(error||notice)}</div>
+  root.innerHTML = `<div class="shell"><div class="save-conflict" role="status" ${saveConflict?"":"hidden"}>
+    <span>${conflictText}</span>${button("최신 진행 다시 열기","reload-save","",false,"secondary")}</div><div class="feedback" role="${error?"alert":"status"}" ${error||notice?"":"hidden"}>${escape(error||notice)}</div>
     ${!started ? `<main class="welcome"><header class="title-lockup"><span class="club-mark" aria-hidden="true"></span><h1 tabindex="-1">콜업</h1><p>야구 에이전시</p></header>
       <div class="start-panel">
       ${recovery ? `<p class="error">저장 데이터를 복구할 수 없습니다.</p>${button("원본 저장 파일 보관","backup","",false,"secondary")}${archivedRecovery !== null ? button("보관 후 새로 시작","discard-recovery","",false,"secondary") : ""}`:""}
@@ -405,22 +425,28 @@ async function execute(command:Command):Promise<void> {
 root.addEventListener("submit", event=>{
   event.preventDefault();
   const form = event.target as HTMLFormElement;
-  if (form.dataset.offer && !busy) {
+  if (form.dataset.offer && !busy && !saveConflict) {
     notice=""; error="";
     try {
       commit(act(state,{type:"counter",offerId:form.dataset.offer,salary:Number(new FormData(form).get("salary"))}));
       notice="역제안을 보냈습니다. 다음 주에 회신이 도착합니다.";
-    } catch (failure) {error=failure instanceof Error ? failure.message : "역제안을 저장하지 못했습니다.";}
+    } catch (failure) {
+      if (failure instanceof SaveConflictError) return;
+      error=failure instanceof Error ? failure.message : "역제안을 저장하지 못했습니다.";
+    }
     render();
     return;
   }
-  if (form.id!=="start") return;
+  if (form.id!=="start" || saveConflict) return;
   try {
     commit(createState(String(new FormData(form).get("agency") ?? "")));
     started = true; hasSave = true; error = ""; render();
     root.querySelector<HTMLElement>("#content")?.focus({preventScroll:true});
     window.scrollTo(0,0);
-  } catch {error="저장 공간에 쓸 수 없습니다. 기기의 저장 공간과 앱 권한을 확인하세요."; render();}
+  } catch (failure) {
+    if (failure instanceof SaveConflictError) return;
+    error="저장 공간에 쓸 수 없습니다. 기기의 저장 공간과 앱 권한을 확인하세요."; render();
+  }
 });
 root.addEventListener("toggle",event=>{
   if ((event.target as HTMLElement).id==="calendar") showCalendar=(event.target as HTMLDetailsElement).open;
@@ -429,8 +455,10 @@ root.addEventListener("toggle",event=>{
 root.addEventListener("click",async event=>{
   const target = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-action]");
   if (!target || target.disabled || busy) return;
-  error=""; notice="";
   const action = target.dataset.action;
+  if (action==="reload-save") {window.location.reload(); return;}
+  if (saveConflict && !["continue","title","finance","tab","close","league","region","market-view","tier","season-view"].includes(action!)) return;
+  error=""; notice="";
   const id = target.dataset.id!;
   let recoveryFocus: string | null = null;
   const reportWasOpen = reportId !== null;
@@ -503,6 +531,7 @@ root.addEventListener("click",async event=>{
         break;
       }
       case "advance": {
+        checkSaveSnapshot();
         const count=Number(root.querySelector<HTMLSelectElement>("#weeks")!.value);
         busy=true;
         render();
@@ -514,6 +543,7 @@ root.addEventListener("click",async event=>{
         break;
       }
       case "backup": {
+        checkSaveSnapshot();
         recoveryFocus = '[data-action="backup"]';
         const saved=localStorage.getItem(saveKey);
         if (!saved) throw new Error("보관할 데이터가 없습니다.");
@@ -529,9 +559,11 @@ root.addEventListener("click",async event=>{
       }
       case "discard-recovery": {
         if (!recovery || archivedRecovery === null) break;
+        checkSaveSnapshot();
         recoveryFocus = '[data-action="discard-recovery"]';
         if (discardArchivedSave(localStorage, saveKey, archivedRecovery,
           () => window.confirm("원본 파일을 보관했나요? 이 브라우저의 손상된 저장을 지우고 새로 시작합니다."))) {
+          savedSnapshot = null;
           recovery = false;
           archivedRecovery = null;
           hasSave = false;
@@ -543,7 +575,7 @@ root.addEventListener("click",async event=>{
       }
     }
   } catch (failure) {
-    error=failure instanceof Error ? failure.message : "처리하지 못했습니다.";
+    error=failure instanceof SaveConflictError ? "" : failure instanceof Error ? failure.message : "처리하지 못했습니다.";
     if (failure instanceof DOMException) error="저장하지 못했습니다. 이전 저장 상태가 유지됩니다. 저장 공간을 확인한 뒤 다시 시도하세요.";
   } finally {
     busy=false;
@@ -579,6 +611,10 @@ root.addEventListener("pointerup",event=>{
     root.querySelector<HTMLButtonElement>(`[data-action="${dx<0?"next":"prev"}"]`)?.click();
 });
 root.addEventListener("pointercancel",()=>{swipe=null;});
+window.addEventListener("storage",event=>{
+  if (event.storageArea !== localStorage || (event.key !== saveKey && event.key !== null)) return;
+  try { if (localStorage.getItem(saveKey) !== savedSnapshot) markSaveConflict(); } catch { /* Save actions report storage failures. */ }
+});
 window.addEventListener("callup-back",()=>{
   if (reportId) root.querySelector<HTMLButtonElement>('[data-action="close"]')?.click();
   else if (tab==="finance") root.querySelector<HTMLButtonElement>('[data-action="finance"]')?.click();
