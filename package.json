@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "build": "tsc",
-    "test": "npm run build && node --test tests/game.test.mjs",
+    "test": "npm run build && node --test tests/*.test.mjs",
     "android": "npm run build && pwsh -NoProfile -File android/build.ps1"
   },
   "devDependencies": {

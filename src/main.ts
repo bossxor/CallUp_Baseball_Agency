@@ -5,6 +5,8 @@ import {act, advance, createState, currentProfile, followUpCost, introId, hasPen
   type Command, type Market, type Player, type State} from "./game.js";
 import {clubs, freeAgentId, playerAgrees, type ClubId} from "./club-deals.js";
 
+import { discardArchivedSave } from "./save-recovery.js";
+
 const root = document.querySelector<HTMLDivElement>("#app")!;
 const saveKey = "callup-save-v1";
 type Tab = "office" | "players" | "scout" | "market" | "deals" | "finance";
@@ -22,6 +24,7 @@ let busy = false;
 let started = false;
 let hasSave = false;
 let recovery = false;
+let archivedRecovery: string | null = null;
 let showHistory = false;
 let showCalendar = false;
 let noticeTimer:number | undefined;
@@ -374,7 +377,7 @@ function render():void {
   root.innerHTML = `<div class="shell"><div class="feedback" role="${error?"alert":"status"}" ${error||notice?"":"hidden"}>${escape(error||notice)}</div>
     ${!started ? `<main class="welcome"><header class="title-lockup"><span class="club-mark" aria-hidden="true"></span><h1>콜업</h1><p>야구 에이전시</p></header>
       <div class="start-panel">
-      ${recovery ? `<p class="error">저장 데이터를 복구할 수 없습니다.</p>${button("원본 저장 파일 보관","backup","",false,"secondary")}`:""}
+      ${recovery ? `<p class="error">저장 데이터를 복구할 수 없습니다.</p>${button("원본 저장 파일 보관","backup","",false,"secondary")}${archivedRecovery !== null ? button("보관 후 새로 시작","discard-recovery","",false,"secondary") : ""}`:""}
       ${hasSave ? `<div class="save-summary"><b>${escape(state.agency)}</b><span>${state.week}주차</span></div>
       ${button("이어하기","continue","",false,"primary full")}` :
       `<form id="start"><label for="agency">에이전시 이름</label><input id="agency" name="agency" required maxlength="24" value="콜업 에이전시" autocomplete="organization">
@@ -513,7 +516,20 @@ root.addEventListener("click",async event=>{
         const link=document.createElement("a");
         link.href=url; link.download="callup-save-recovery.json"; link.click();
         setTimeout(()=>URL.revokeObjectURL(url),1000);
-        notice="원본 파일 다운로드를 요청했습니다.";
+        archivedRecovery = saved;
+        notice="원본 파일 다운로드를 요청했습니다. 파일이 보관됐는지 확인해 주세요.";
+        break;
+      }
+      case "discard-recovery": {
+        if (!recovery || archivedRecovery === null) break;
+        if (discardArchivedSave(localStorage, saveKey, archivedRecovery,
+          () => window.confirm("원본 파일을 보관했나요? 이 브라우저의 손상된 저장을 지우고 새로 시작합니다."))) {
+          recovery = false;
+          archivedRecovery = null;
+          hasSave = false;
+          state = createState();
+          notice = "새 사무실을 열 수 있습니다.";
+        }
         break;
       }
     }
